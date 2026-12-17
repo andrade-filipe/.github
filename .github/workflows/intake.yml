@@ -1,0 +1,61 @@
+# Reusable issue intake: blocks agents on specs with open assumptions or no runnable acceptance.
+# Caller (in each repo):
+#
+#   on:
+#     issues: [opened, edited]
+#   permissions:
+#     issues: write
+#   jobs:
+#     intake:
+#       uses: andrade-filipe/.github/.github/workflows/intake.yml@<sha>
+#
+# Deterministic, no LLM, no secrets. Reads the issue-form body: each field renders as "### <Label>".
+name: intake
+
+on:
+  workflow_call:
+
+permissions:
+  issues: write
+
+jobs:
+  intake:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const body = context.payload.issue.body || "";
+            const section = (label) => {
+              const re = new RegExp(`### ${label}\\s*\\n([\\s\\S]*?)(?=\\n### |$)`, "i");
+              const m = body.match(re);
+              return m ? m[1].trim() : null;
+            };
+            const problems = [];
+            const assumptions = section("Assumptions to confirm");
+            if (assumptions === null || assumptions === "" || assumptions === "_No response_") {
+              problems.push("The **Assumptions to confirm** section is empty. List them, or write `None`.");
+            } else if (/^\s*[-*]\s*\[ \]/m.test(assumptions)) {
+              problems.push("There are unconfirmed assumptions (`- [ ]`). Confirm each one with its source, or remove it.");
+            }
+            const acceptance = section("Acceptance \\(runnable\\)") ?? section("Reproduce \\(runnable\\)");
+            if (acceptance !== null && !/```/.test(acceptance)) {
+              problems.push("The acceptance has no code block. Each criterion needs a command and its expected output.");
+            }
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.issue.number;
+            const labels = (context.payload.issue.labels || []).map(l => l.name);
+            if (problems.length) {
+              if (!labels.includes("needs-clarification")) {
+                await github.rest.issues.addLabels({ owner, repo, issue_number, labels: ["needs-clarification"] });
+              }
+              if (labels.includes("agent-ready")) {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number, name: "agent-ready" });
+              }
+              await github.rest.issues.createComment({
+                owner, repo, issue_number,
+                body: "Intake check: this issue cannot go to an agent yet.\n\n- " + problems.join("\n- "),
+              });
+            } else if (labels.includes("needs-clarification")) {
+              await github.rest.issues.removeLabel({ owner, repo, issue_number, name: "needs-clarification" });
+            }

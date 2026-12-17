@@ -1,0 +1,33 @@
+# Shared labels for every repo of andrade-filipe. Synced by .github/workflows/label-sync.yml.
+# Labels exist only for what triggers or blocks automation, or what issue types/fields do not cover.
+# Type and priority live in issue types / issue fields, not in labels.
+- name: needs-triage
+  color: "ededed"
+  description: "New: no type, priority or autonomy lane yet"
+- name: needs-clarification
+  color: "d93f0b"
+  description: "Blocks agents: an assumption or gap must be confirmed by the maintainer"
+- name: agent-ready
+  color: "0e8a16"
+  description: "Definition of Ready met; the maintainer authorizes an agent run (paid runs included)"
+- name: agent-wip
+  color: "fbca04"
+  description: "An agent is working on it; prevents double dispatch"
+- name: agent-blocked
+  color: "b60205"
+  description: "The agent stopped and needs a human decision"
+- name: human-only
+  color: "5319e7"
+  description: "Never goes to an agent"
+- name: security
+  color: "b60205"
+  description: "Touches a security surface; human review required"
+- name: breaking-change
+  color: "d93f0b"
+  description: "Changes a public API, wire format or file format"
+- name: good first issue
+  color: "7057ff"
+  description: "Good for newcomers"
+- name: help wanted
+  color: "008672"
+  description: "Extra attention is needed"

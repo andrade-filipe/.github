@@ -1,0 +1,46 @@
+# Syncs labels.yml to the repos listed in `repos`. Never deletes labels.
+# Dry-run by default: it prints what would change. Manual trigger only.
+# Needs the secret LABELS_TOKEN: a fine-grained PAT with Issues: read/write on the target repos.
+name: label-sync
+
+on:
+  workflow_dispatch:
+    inputs:
+      repos:
+        description: "Space-separated repo names (pilot: relativist)"
+        default: "relativist"
+      apply:
+        description: "Apply the changes (false = dry-run)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Sync
+        env:
+          GH_TOKEN: ${{ secrets.LABELS_TOKEN }}
+          REPOS: ${{ inputs.repos }}
+          APPLY: ${{ inputs.apply }}
+        run: |
+          set -u
+          count=$(yq 'length' labels.yml)
+          for repo in $REPOS; do
+            for i in $(seq 0 $((count - 1))); do
+              name=$(yq -r ".[$i].name" labels.yml)
+              color=$(yq -r ".[$i].color" labels.yml)
+              desc=$(yq -r ".[$i].description" labels.yml)
+              if [ "$APPLY" = "true" ]; then
+                gh label create "$name" --color "$color" --description "$desc" --force -R "andrade-filipe/$repo"
+              else
+                echo "[dry-run] andrade-filipe/$repo: ensure label '$name' ($color)"
+              fi
+            done
+          done

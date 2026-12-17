@@ -1,0 +1,104 @@
+# Reusable Rust gate. Called from each Rust repo:
+#
+#   jobs:
+#     gate:
+#       uses: andrade-filipe/.github/.github/workflows/rust-ci.yml@<sha>
+#       with:
+#         test-args: "--lib --workspace"
+#
+# Deterministic gates only. AI review (CodeRabbit / PR-Agent) runs as an app, not here.
+# The toolchain comes from the caller's rust-toolchain.toml (rustup reads it), so local and CI match.
+name: rust-ci
+
+on:
+  workflow_call:
+    inputs:
+      test-args:
+        description: "Arguments for cargo nextest run (e.g. --lib --workspace)"
+        type: string
+        default: "--workspace"
+      run-doctests:
+        description: "nextest does not run doctests; run them with cargo test --doc"
+        type: boolean
+        default: true
+      deny:
+        description: "Run cargo-deny (advisories, licenses, bans, sources); needs deny.toml in the caller"
+        type: boolean
+        default: true
+      coverage-floor:
+        description: "Fail if line coverage is below this percentage (0 disables the ratchet)"
+        type: string
+        default: "0"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    name: fmt + clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup toolchain install && rustup component add clippy rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets --all-features -- -D warnings
+
+  test:
+    name: tests (nextest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-nextest@0.9 # >= 0.9.150 required (GHSA of 2026-10-26); the action resolves the latest 0.9.x
+      - name: nextest
+        env:
+          TEST_ARGS: ${{ inputs.test-args }}
+        run: cargo nextest run $TEST_ARGS --no-fail-fast
+      - name: doctests
+        if: inputs.run-doctests
+        run: cargo test --doc --workspace
+
+  deny:
+    name: cargo-deny
+    if: inputs.deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check all
+
+  coverage:
+    name: coverage ratchet
+    if: inputs.coverage-floor != '0'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup toolchain install && rustup component add llvm-tools-preview
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-llvm-cov,cargo-nextest@0.9
+      - name: coverage
+        env:
+          FLOOR: ${{ inputs.coverage-floor }}
+          TEST_ARGS: ${{ inputs.test-args }}
+        run: cargo llvm-cov nextest $TEST_ARGS --fail-under-lines "$FLOOR" --lcov --output-path lcov.info

@@ -1,0 +1,75 @@
+name: Task
+description: A short spec that a human or an agent can implement, with acceptance you can run
+title: "[task] "
+labels: ["needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Fill in every section. Without runnable acceptance and with an open assumption, this issue
+        does not go to an agent (the intake check labels it `needs-clarification`).
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What hurts today, and for whom.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected outcome
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance (runnable)
+      description: One code block per criterion, with the command and the expected output.
+      placeholder: |
+        ```sh
+        cargo test -p relativist-core --lib merge::
+        # expected: test result: ok
+        ```
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and out of scope
+      description: Files or folders that may change; what must not change; when NOT to act.
+    validations:
+      required: true
+  - type: textarea
+    id: assumptions
+    attributes:
+      label: Assumptions to confirm
+      description: |
+        One per line: `- [ ] A1: <assumption> (who/where confirms)`. Tick it only with the source of the
+        confirmation. If there are none, write `None`.
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Spec source
+      description: Link to the doc, ADR or parent issue this comes from.
+  - type: dropdown
+    id: autonomy
+    attributes:
+      label: Intended autonomy lane
+      options:
+        - "Never (human only)"
+        - "Approval (agent plans, maintainer approves before implementing)"
+        - "Alone (agent implements and opens a PR; merge stays human)"
+    validations:
+      required: true
+  - type: checkboxes
+    id: ready
+    attributes:
+      label: Before submitting
+      options:
+        - label: "I listed every assumption (or wrote None)"
+          required: true
+        - label: "Each acceptance criterion runs as a command"
+          required: true
