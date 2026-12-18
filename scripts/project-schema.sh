@@ -51,7 +51,9 @@ week_count() {
 }
 start=$(date -d 'next monday' +%F)
 if exists "Week"; then
-  if [ "$(week_count)" -gt 0 ]; then echo "keep    Week"; else
+  count=$(week_count) || { echo "error: could not read Week iterations; nothing changed" >&2; exit 1; }
+  case "$count" in ''|*[!0-9]*) echo "error: unexpected Week iteration count '$count'; nothing changed" >&2; exit 1 ;; esac
+  if [ "$count" -gt 0 ]; then echo "keep    Week"; else
     fid=$(gh project field-list "$num" --owner "$owner" --format json --jq '.fields[] | select(.name=="Week") | .id')
     printf '{"query":"mutation($f: ID!, $c: ProjectV2IterationFieldConfigurationInput!) { updateProjectV2Field(input: {fieldId: $f, iterationConfiguration: $c}) { projectV2Field { ... on ProjectV2IterationField { name } } } }","variables":{"f":"%s","c":%s}}' \
       "$fid" "$(week_config "$start")" | gh api graphql --input - >/dev/null \
