@@ -8,6 +8,9 @@
 #
 # Deterministic gates only. AI review (CodeRabbit / PR-Agent) runs as an app, not here.
 # The toolchain comes from the caller's rust-toolchain.toml (rustup reads it), so local and CI match.
+#
+# Call it more than once to add a column (for example a feature flag): switch off what the first
+# call already covered (lint, deny, semgrep, run-doctests) and give each call its own junit-artifact.
 name: rust-ci
 
 on:
@@ -21,14 +24,50 @@ on:
         description: "nextest does not run doctests; run them with cargo test --doc"
         type: boolean
         default: true
-      deny:
-        description: "Run cargo-deny (advisories, licenses, bans, sources); needs deny.toml in the caller"
+      junit-artifact:
+        description: "Name of the uploaded JUnit artifact; must be unique per call within one workflow run"
+        type: string
+        default: "junit"
+      lint:
+        description: "Run cargo fmt --check and clippy -D warnings"
         type: boolean
         default: true
+      tests:
+        description: "Run the nextest suite (and doctests if run-doctests)"
+        type: boolean
+        default: true
+      deny:
+        description: "Run cargo-deny; needs deny.toml in the caller"
+        type: boolean
+        default: true
+      deny-checks:
+        description: "cargo-deny checks to run: all, or a subset such as 'licenses bans sources'"
+        type: string
+        default: "all"
       coverage-floor:
         description: "Fail if line coverage is below this percentage (0 disables the ratchet)"
         type: string
         default: "0"
+      semgrep:
+        description: "Run semgrep (open-source CLI, no login, no token)"
+        type: boolean
+        default: false
+      semgrep-rules:
+        description: "Path of project rules (file or directory) in the caller; findings FAIL the job. Empty skips"
+        type: string
+        default: ""
+      semgrep-registry:
+        description: "Registry pack for the informational scan (empty skips). Needs default metrics: the registry fetch is the only thing sent"
+        type: string
+        default: "p/rust"
+      semgrep-registry-blocking:
+        description: "Make registry findings fail the job (start false; flip once the baseline is triaged)"
+        type: boolean
+        default: false
+      semgrep-version:
+        description: "semgrep release installed from PyPI"
+        type: string
+        default: "1.189.0"
 
 permissions:
   contents: read
@@ -39,7 +78,10 @@ env:
 jobs:
   lint:
     name: fmt + clippy
+    if: inputs.lint
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,7 +94,10 @@ jobs:
 
   test:
     name: tests (nextest)
+    if: inputs.tests
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,10 +108,29 @@ jobs:
       - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-nextest@0.9 # >= 0.9.150 required (GHSA of 2026-10-26); the action resolves the latest 0.9.x
+      # The JUnit profile lives here, as a nextest tool config, so no repo has to carry it.
+      # The report lands in target/nextest/@rust-ci/ci/junit.xml.
+      - name: nextest JUnit profile
+        run: |
+          cat > "$RUNNER_TEMP/nextest-rust-ci.toml" <<'EOF'
+          [profile.'@rust-ci/ci'.junit]
+          path = "junit.xml"
+          EOF
       - name: nextest
         env:
           TEST_ARGS: ${{ inputs.test-args }}
-        run: cargo nextest run $TEST_ARGS --no-fail-fast
+        run: >-
+          cargo nextest run $TEST_ARGS --no-fail-fast
+          --tool-config-file "rust-ci:$RUNNER_TEMP/nextest-rust-ci.toml"
+          --profile @rust-ci/ci
+      - name: Upload JUnit
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.junit-artifact }}
+          path: target/nextest/**/junit.xml
+          if-no-files-found: warn
+          retention-days: 14
       - name: doctests
         if: inputs.run-doctests
         run: cargo test --doc --workspace
@@ -75,18 +139,60 @@ jobs:
     name: cargo-deny
     if: inputs.deny
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
-          command: check all
+          command: check
+          command-arguments: ${{ inputs.deny-checks }}
+
+  semgrep:
+    name: semgrep
+    if: inputs.semgrep
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      SEMGREP_VERSION: ${{ inputs.semgrep-version }}
+      SEMGREP_RULES: ${{ inputs.semgrep-rules }}
+      SEMGREP_REGISTRY: ${{ inputs.semgrep-registry }}
+      SEMGREP_REGISTRY_BLOCKING: ${{ inputs.semgrep-registry-blocking }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Project rules: blocking. They encode invariants that hold today, so any finding is a regression.
+      - name: semgrep project rules (blocking)
+        if: inputs.semgrep-rules != ''
+        run: pipx run --spec "semgrep==${SEMGREP_VERSION}" semgrep scan --config "$SEMGREP_RULES" --error --metrics=off --disable-version-check .
+      # Registry pack: informational until the baseline is triaged (semgrep-registry-blocking).
+      - name: semgrep registry pack
+        if: inputs.semgrep-registry != ''
+        run: |
+          flags=""
+          if [ "$SEMGREP_REGISTRY_BLOCKING" = "true" ]; then flags="--error"; fi
+          pipx run --spec "semgrep==${SEMGREP_VERSION}" semgrep scan --config "$SEMGREP_REGISTRY" $flags --disable-version-check --json-output semgrep-registry.json .
+          n=$(jq '.results | length' semgrep-registry.json)
+          echo "semgrep ${SEMGREP_REGISTRY}: ${n} findings (blocking: ${SEMGREP_REGISTRY_BLOCKING})" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload semgrep report
+        if: ${{ !cancelled() && inputs.semgrep-registry != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: semgrep-registry-${{ inputs.junit-artifact }}
+          path: semgrep-registry.json
+          if-no-files-found: ignore
+          retention-days: 14
 
   coverage:
     name: coverage ratchet
     if: inputs.coverage-floor != '0'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
