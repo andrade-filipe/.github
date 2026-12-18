@@ -13,6 +13,8 @@ const run = new AsyncFunction("github", "context", script);
 const form = (assumptions, acceptance) =>
   `### Problem\n\nX\n\n### Acceptance (runnable)\n\n${acceptance}\n\n### Assumptions to confirm\n\n${assumptions}\n`;
 const CODE = "```sh\ncargo test\n# expected: ok\n```";
+const spike = (assumptions) =>
+  `### Question\n\nCan X do Y?\n\n### Time box\n\n4 h\n\n### Exit criterion\n\nAn ADR\n\n### Assumptions to confirm\n\n${assumptions}\n\n### Spec source\n\n_No response_\n`;
 
 const cases = [
   { name: "open assumption blocks", body: form("- [ ] A1: the screen lives inside the host app", CODE), labels: [], expectAdd: true },
@@ -22,6 +24,8 @@ const cases = [
   { name: "no code block blocks", body: form("None", "the tests pass"), labels: [], expectAdd: true },
   { name: "open assumption removes agent-ready", body: form("- [ ] A1: x", CODE), labels: ["agent-ready"], expectAdd: true, expectRemove: "agent-ready" },
   { name: "fixed issue clears needs-clarification", body: form("None", CODE), labels: ["needs-clarification"], expectAdd: false, expectRemove: "needs-clarification" },
+  { name: "spike with open assumption blocks", body: spike("- [ ] A1: the tool reads our frontmatter"), labels: [], expectAdd: true },
+  { name: "spike with None passes (no acceptance section needed)", body: spike("None"), labels: [], expectAdd: false },
 ];
 
 let failed = 0;

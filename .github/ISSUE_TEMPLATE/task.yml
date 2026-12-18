@@ -53,7 +53,9 @@ body:
     id: source
     attributes:
       label: Spec source
-      description: Link to the doc, ADR or parent issue this comes from.
+      description: >-
+        Link to the doc, ADR or parent issue this comes from. A spec longer than this form follows
+        https://github.com/andrade-filipe/.github/blob/main/SPEC_TEMPLATE.md (one page at most).
   - type: dropdown
     id: autonomy
     attributes:

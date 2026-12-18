@@ -2,8 +2,8 @@
 
 The shared engineering standard for every repository owned by `andrade-filipe`.
 
-- **Community defaults:** issue forms, the PR template and the security contact apply to every repo that
-  does not define its own.
+- **Community defaults:** issue forms (task, bug, spike), the PR template and the security policy apply to
+  every repo that does not define its own. `SPEC_TEMPLATE.md` is the one-page spec a task links to.
 - **Reusable workflows** (call them by commit SHA, never by branch):
   - `rust-ci.yml`: fmt, clippy, nextest, doctests, cargo-deny and an optional coverage ratchet.
   - `intake.yml`: blocks agents on issues with unconfirmed assumptions or no runnable acceptance.

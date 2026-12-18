@@ -1,0 +1,48 @@
+name: Spike
+description: A time-boxed question to answer before building; the output is a decision or a task, not code
+title: "[spike] "
+labels: ["needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A spike answers one question inside a time box. Throwaway code is allowed; what ships is the
+        answer (a comment, an ADR or new task issues). With an open assumption, this issue does not go
+        to an agent (the intake check labels it `needs-clarification`).
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: One question, phrased so that the answer is a decision.
+      placeholder: "Can X do Y on our corpus without Z?"
+    validations:
+      required: true
+  - type: input
+    id: timebox
+    attributes:
+      label: Time box
+      description: The most effort this may take (hours, or agent runs with a cost ceiling). Stop when it runs out.
+      placeholder: "4 h, or 2 agent runs under 1 USD"
+    validations:
+      required: true
+  - type: textarea
+    id: exit
+    attributes:
+      label: Exit criterion
+      description: What must exist when it ends, e.g. "an ADR with a decision" or "a yes/no with a measured number".
+    validations:
+      required: true
+  - type: textarea
+    id: assumptions
+    attributes:
+      label: Assumptions to confirm
+      description: |
+        One per line: `- [ ] A1: <assumption> (who/where confirms)`. Tick it only with the source of the
+        confirmation. If there are none, write `None`.
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Spec source
+      description: Link to the doc, ADR or parent issue this comes from.
