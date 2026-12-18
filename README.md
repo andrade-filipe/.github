@@ -8,7 +8,8 @@ The shared engineering standard for every repository owned by `andrade-filipe`.
   - `rust-ci.yml`: fmt, clippy, nextest (JUnit report uploaded as an artifact), doctests, cargo-deny
     (`deny-checks` picks the subset), an optional coverage ratchet and an optional semgrep job
     (`semgrep: true`; the caller's own rules in `semgrep-rules` block, the `p/rust` registry pack only
-    informs until `semgrep-registry-blocking` is set). Call it twice to add a feature column: turn off
+    informs until `semgrep-registry-blocking` is set; registry rules need semgrep's default usage
+    metrics, project rules run with metrics off). Call it twice to add a feature column: turn off
     `lint`, `deny` and `run-doctests` on the second call and give it its own `junit-artifact`.
   - `intake.yml`: blocks agents on issues with unconfirmed assumptions or no runnable acceptance.
 - **Repo tooling:** `labels.yml` + `label-sync.yml` (manual, dry-run by default); `self-check.yml` audits

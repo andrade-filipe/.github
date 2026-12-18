@@ -57,7 +57,7 @@ on:
         type: string
         default: ""
       semgrep-registry:
-        description: "Registry pack for the informational scan (empty skips). Needs default metrics: the registry fetch is the only thing sent"
+        description: "Registry pack for the informational scan (empty skips). Registry rules need semgrep's default metrics mode (auto), which sends usage metrics to Semgrep (see https://semgrep.dev/docs/metrics); project rules run with metrics off"
         type: string
         default: "p/rust"
       semgrep-registry-blocking:
@@ -166,12 +166,17 @@ jobs:
         with:
           persist-credentials: false
       # Project rules: blocking. They encode invariants that hold today, so any finding is a regression.
+      # --max-target-bytes 0: no size limit, so no file under the rules' paths escapes a project rule.
+      # Semgrep skips test/ and tests/ directories by default; a caller that wants them scanned
+      # commits a .semgrepignore (it replaces the defaults).
       - name: semgrep project rules (blocking)
         if: inputs.semgrep-rules != ''
-        run: pipx run --spec "semgrep==${SEMGREP_VERSION}" semgrep scan --config "$SEMGREP_RULES" --error --metrics=off --disable-version-check .
+        run: pipx run --spec "semgrep==${SEMGREP_VERSION}" semgrep scan --config "$SEMGREP_RULES" --error --metrics=off --max-target-bytes 0 --disable-version-check .
       # Registry pack: informational until the baseline is triaged (semgrep-registry-blocking).
+      # While informational, a registry outage or fetch error must not fail the job either.
       - name: semgrep registry pack
         if: inputs.semgrep-registry != ''
+        continue-on-error: ${{ !inputs.semgrep-registry-blocking }}
         run: |
           flags=""
           if [ "$SEMGREP_REGISTRY_BLOCKING" = "true" ]; then flags="--error"; fi
