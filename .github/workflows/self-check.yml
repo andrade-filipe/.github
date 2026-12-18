@@ -38,5 +38,5 @@ jobs:
             .github/ISSUE_TEMPLATE/config.yml
       - name: Intake script against fixture issues
         run: |
-          python3 -c 'import yaml' || sudo apt-get install -y python3-yaml
+          python3 -c 'import yaml' || { sudo apt-get update -q && sudo apt-get install -y python3-yaml; }
           node tests/intake.test.mjs

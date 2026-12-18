@@ -27,9 +27,13 @@ cargo test -p <crate> <filter>
 
 ## Assumption register
 
-| # | Assumption | Who or where confirms | Status |
-|---|---|---|---|
-| A1 | <what is taken as true without proof> | <person, doc, issue> | open / confirmed (source) / wrong (what changed) |
+One line per assumption, in this exact shape, so it can be pasted into the issue as is:
 
-Open assumptions block agents: the intake check labels the issue `needs-clarification` until each one is
-confirmed with its source or removed.
+```
+- [ ] A1: <what is taken as true without proof> (confirms: <person, doc or issue>)
+- [x] A2: <assumption> (confirmed: <source and date>)
+```
+
+A wrong assumption is not ticked: rewrite the spec and say what changed. The intake check reads only the
+issue's own **Assumptions to confirm** field, not a linked document, so copy every open line there; while
+one `- [ ]` line is open, the issue is labelled `needs-clarification` and does not go to an agent.
