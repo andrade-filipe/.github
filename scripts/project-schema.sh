@@ -33,15 +33,34 @@ fi
 select_field "Horizon" "Now,Next,Later,Someday"
 select_field "Area" "core,protocol,cli,ci,docs,harness"
 
-if exists "Week"; then echo "keep    Week"; else
-  start=$(date -d 'next monday' +%F)
-  gh api graphql -f query='
-    mutation($pid: ID!, $start: Date!) {
-      createProjectV2Field(input: {projectId: $pid, dataType: ITERATION, name: "Week",
-        iterationConfiguration: {startDate: $start, duration: 7, iterations: []}}) {
-        projectV2Field { ... on ProjectV2IterationField { name } }
-      }
-    }' -f pid="$pid" -f start="$start" >/dev/null && echo "created Week (iteration, 7 days from $start)"
+# Week: 1-week iterations from the next Monday. An empty `iterations` list creates the field
+# with NO iterations (nothing to pick), so WEEKS iterations are listed explicitly.
+WEEKS=${WEEKS:-8}
+week_config() { # $1 = start date -> iteration config JSON
+  local s=$1 i its=()
+  for ((i = 0; i < WEEKS; i++)); do
+    its+=("{\"title\":\"Week $((i + 1))\",\"startDate\":\"$(date -d "$s + $((7 * i)) days" +%F)\",\"duration\":7}")
+  done
+  local IFS=,
+  printf '{"startDate":"%s","duration":7,"iterations":[%s]}' "$s" "${its[*]}"
+}
+week_count() {
+  gh api graphql -f query='query($pid: ID!) { node(id: $pid) { ... on ProjectV2 {
+      field(name: "Week") { ... on ProjectV2IterationField { configuration { iterations { id } } } } } } }' \
+    -f pid="$pid" --jq '.data.node.field.configuration.iterations | length'
+}
+start=$(date -d 'next monday' +%F)
+if exists "Week"; then
+  if [ "$(week_count)" -gt 0 ]; then echo "keep    Week"; else
+    fid=$(gh project field-list "$num" --owner "$owner" --format json --jq '.fields[] | select(.name=="Week") | .id')
+    printf '{"query":"mutation($f: ID!, $c: ProjectV2IterationFieldConfigurationInput!) { updateProjectV2Field(input: {fieldId: $f, iterationConfiguration: $c}) { projectV2Field { ... on ProjectV2IterationField { name } } } }","variables":{"f":"%s","c":%s}}' \
+      "$fid" "$(week_config "$start")" | gh api graphql --input - >/dev/null \
+      && echo "updated Week ($WEEKS iterations from $start)"
+  fi
+else
+  printf '{"query":"mutation($p: ID!, $c: ProjectV2IterationFieldConfigurationInput!) { createProjectV2Field(input: {projectId: $p, dataType: ITERATION, name: \\"Week\\", iterationConfiguration: $c}) { projectV2Field { ... on ProjectV2IterationField { name } } } }","variables":{"p":"%s","c":%s}}' \
+    "$pid" "$(week_config "$start")" | gh api graphql --input - >/dev/null \
+    && echo "created Week ($WEEKS iterations from $start)"
 fi
 
 gh project field-list "$num" --owner "$owner" --limit 100 --format json \
