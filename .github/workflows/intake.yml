@@ -48,15 +48,22 @@ jobs:
               const m = body.match(re);
               return m ? m[1].trim() : null;
             };
+            const sections = (label) => {
+              const re = new RegExp(`### ${label}\\s*\\n([\\s\\S]*?)(?=\\n### |$)`, "gi");
+              return [...body.matchAll(re)].map(m => m[1].trim());
+            };
             const problems = [];
-            const assumptions = section("Assumptions to confirm");
-            if (assumptions === null || assumptions === "" || assumptions === "_No response_") {
+            // Every "Assumptions to confirm" section counts: a copy pasted into another field cannot
+            // hide an open assumption in the real one.
+            const assumptionBlocks = sections("Assumptions to confirm");
+            const filled = assumptionBlocks.filter(a => a !== "" && a !== "_No response_");
+            if (filled.length === 0) {
               problems.push("The **Assumptions to confirm** section is missing or empty. List them, or write `None`.");
-            } else if (/^\s*[-*]\s*\[ \]/m.test(assumptions)) {
+            } else if (filled.some(a => /^\s*[-*]\s*\[ \]/m.test(a))) {
               problems.push("There are unconfirmed assumptions (`- [ ]`). Confirm each one with its source, or remove it.");
             }
             const acceptance = section("Acceptance \\(runnable\\)") ?? section("Reproduce \\(runnable\\)");
-            const isSpike = section("Question") !== null;
+            const isSpike = section("Question") !== null && section("Exit criterion") !== null;
             if (acceptance === null && !isSpike) {
               problems.push("There is no **Acceptance (runnable)** section. Open the issue from the task, bug or spike form.");
             } else if (acceptance !== null && !/```/.test(acceptance)) {

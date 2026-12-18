@@ -36,6 +36,11 @@ const cases = [
   { name: "edit with the same problems posts nothing", body: form("- [ ] A1: x", CODE), labels: ["needs-clarification"],
     comments: [{ id: 7, body: `${MARK}\nIntake check: this issue cannot go to an agent yet.\n\n- There are unconfirmed assumptions (\`- [ ]\`). Confirm each one with its source, or remove it.` }],
     expect: { add: [], create: 0, update: 0 } },
+  { name: "a pasted 'Assumptions: None' cannot hide the real open one",
+    body: `### Problem\n\nX\n\n### Scope and out of scope\n\n### Assumptions to confirm\n\nNone\n\n### Acceptance (runnable)\n\n${CODE}\n\n### Assumptions to confirm\n\n- [ ] A1: real one\n`,
+    expect: { add: ["needs-clarification"], create: 1 } },
+  { name: "a 'Question' heading alone does not make a spike", body: "### Question\n\nwhy?\n\n### Assumptions to confirm\n\nNone\n",
+    expect: { add: ["needs-clarification"], create: 1 } },
   { name: "label already removed (404) does not fail the run", body: form("None", CODE), labels: ["needs-clarification"], removeFails404: true,
     expect: { add: ["needs-triage"], create: 0 } },
 ];
