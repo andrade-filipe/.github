@@ -16,4 +16,5 @@ Rules behind it (short form):
 3. No harness change without an eval result: better, worse, or inconclusive (the default).
 4. Actions pinned by SHA, least-privilege `permissions:`, no secrets in workflows triggered by untrusted events.
 
-Status: draft, not yet published. Pilot: `andrade-filipe/relativist`.
+Status: pilot. The first repository on this standard is `andrade-filipe/relativist`; the others follow
+once the pilot has numbers.

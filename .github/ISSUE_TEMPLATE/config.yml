@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security report
-    url: https://github.com/andrade-filipe/relativist/security/advisories/new
-    about: Report vulnerabilities privately, never in a public issue.
+    url: https://github.com/andrade-filipe/.github/blob/main/SECURITY.md
+    about: Report vulnerabilities privately (Security tab of the affected repo), never in a public issue.
