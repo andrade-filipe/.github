@@ -1,0 +1,38 @@
+# Adds open issues and PRs of the listed repos to the user-level Projects (design §7.1 U5).
+# Cross-repo automation: lives only here, runs only on schedule / manual dispatch, never on fork events.
+# Needs the secret PROJECT_TOKEN: a classic PAT of the owner with `project` and `repo` (under D1 =
+# personal account, GitHub's docs recommend a classic PAT for user-level Projects). Without it, the
+# run prints a notice and succeeds, so the schedule never goes red before the secret exists.
+name: sync-project
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-project
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: All (every repo)
+        env:
+          GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::notice::PROJECT_TOKEN is not set; nothing synced."; exit 0; fi
+          bash scripts/sync-project.sh 5 andrade-filipe relativist .github
+      - name: Relativist Roadmap (public)
+        env:
+          GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then exit 0; fi
+          bash scripts/sync-project.sh 6 andrade-filipe relativist
