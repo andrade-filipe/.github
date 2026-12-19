@@ -2,14 +2,22 @@
 # Caller (in each repo):
 #
 #   on:
-#     issues: [opened, edited]
-#   permissions:
-#     issues: write
+#     issues:
+#       types: [opened, edited, labeled]
+#   permissions: {}
 #   jobs:
 #     intake:
+#       if: github.event.action != 'labeled' || github.event.label.name == 'agent-ready'
+#       permissions:
+#         issues: write
 #       uses: andrade-filipe/.github/.github/workflows/intake.yml@<sha>
 #
 # Deterministic, no LLM, no secrets. Reads the issue-form body: each field renders as "### <Label>".
+# Rules (Definition of Ready, design §7.1 U3):
+#   blocked  = open `- [ ]` assumption, empty assumptions, no acceptance section (task/bug), or
+#              acceptance without a code block  → add needs-clarification, remove agent-ready,
+#              keep ONE intake comment up to date (no new comment per edit)
+#   ready    = none of the above → if it was needs-clarification, swap it for needs-triage
 name: intake
 
 on:
@@ -21,41 +29,67 @@ permissions:
 jobs:
   intake:
     runs-on: ubuntu-latest
+    # Events on one issue run one at a time, so label changes never race.
+    concurrency:
+      group: intake-${{ github.repository }}-${{ github.event.issue.number }}
+      cancel-in-progress: false
     steps:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            const body = context.payload.issue.body || "";
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.issue.number;
+            // Read the issue now: the event payload can be stale when events arrive close together.
+            const { data: issue } = await github.rest.issues.get({ owner, repo, issue_number });
+            const body = issue.body || "";
+            const labels = (issue.labels || []).map(l => (typeof l === "string" ? l : l.name));
             const section = (label) => {
               const re = new RegExp(`### ${label}\\s*\\n([\\s\\S]*?)(?=\\n### |$)`, "i");
               const m = body.match(re);
               return m ? m[1].trim() : null;
             };
+            const sections = (label) => {
+              const re = new RegExp(`### ${label}\\s*\\n([\\s\\S]*?)(?=\\n### |$)`, "gi");
+              return [...body.matchAll(re)].map(m => m[1].trim());
+            };
             const problems = [];
-            const assumptions = section("Assumptions to confirm");
-            if (assumptions === null || assumptions === "" || assumptions === "_No response_") {
-              problems.push("The **Assumptions to confirm** section is empty. List them, or write `None`.");
-            } else if (/^\s*[-*]\s*\[ \]/m.test(assumptions)) {
+            // Every "Assumptions to confirm" section counts: a copy pasted into another field cannot
+            // hide an open assumption in the real one.
+            const assumptionBlocks = sections("Assumptions to confirm");
+            const filled = assumptionBlocks.filter(a => a !== "" && a !== "_No response_");
+            if (filled.length === 0) {
+              problems.push("The **Assumptions to confirm** section is missing or empty. List them, or write `None`.");
+            } else if (filled.some(a => /^\s*[-*]\s*\[ \]/m.test(a))) {
               problems.push("There are unconfirmed assumptions (`- [ ]`). Confirm each one with its source, or remove it.");
             }
             const acceptance = section("Acceptance \\(runnable\\)") ?? section("Reproduce \\(runnable\\)");
-            if (acceptance !== null && !/```/.test(acceptance)) {
+            const isSpike = section("Question") !== null && section("Exit criterion") !== null;
+            if (acceptance === null && !isSpike) {
+              problems.push("There is no **Acceptance (runnable)** section. Open the issue from the task, bug or spike form.");
+            } else if (acceptance !== null && !/```/.test(acceptance)) {
               problems.push("The acceptance has no code block. Each criterion needs a command and its expected output.");
             }
-            const { owner, repo } = context.repo;
-            const issue_number = context.payload.issue.number;
-            const labels = (context.payload.issue.labels || []).map(l => l.name);
+            const removeLabel = async (name) => {
+              try { await github.rest.issues.removeLabel({ owner, repo, issue_number, name }); }
+              catch (e) { if (e.status !== 404) throw e; } // already gone: fine
+            };
+            const MARK = "<!-- intake-check -->";
             if (problems.length) {
               if (!labels.includes("needs-clarification")) {
                 await github.rest.issues.addLabels({ owner, repo, issue_number, labels: ["needs-clarification"] });
               }
-              if (labels.includes("agent-ready")) {
-                await github.rest.issues.removeLabel({ owner, repo, issue_number, name: "agent-ready" });
+              if (labels.includes("agent-ready")) await removeLabel("agent-ready");
+              const text = `${MARK}\nIntake check: this issue cannot go to an agent yet.\n\n- ${problems.join("\n- ")}`;
+              const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
+              const mine = comments.filter(c => (c.body || "").startsWith(MARK)).pop();
+              if (!mine) {
+                await github.rest.issues.createComment({ owner, repo, issue_number, body: text });
+              } else if (mine.body !== text) {
+                await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body: text });
               }
-              await github.rest.issues.createComment({
-                owner, repo, issue_number,
-                body: "Intake check: this issue cannot go to an agent yet.\n\n- " + problems.join("\n- "),
-              });
             } else if (labels.includes("needs-clarification")) {
-              await github.rest.issues.removeLabel({ owner, repo, issue_number, name: "needs-clarification" });
+              await removeLabel("needs-clarification");
+              if (!labels.includes("needs-triage") && !labels.includes("agent-ready")) {
+                await github.rest.issues.addLabels({ owner, repo, issue_number, labels: ["needs-triage"] });
+              }
             }
