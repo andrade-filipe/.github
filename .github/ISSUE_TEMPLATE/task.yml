@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Fill in every section. Without runnable acceptance and with an open assumption, this issue
+        Fill in every section. Without runnable acceptance, or with an open assumption, this issue
         does not go to an agent (the intake check labels it `needs-clarification`).
   - type: textarea
     id: problem
@@ -28,7 +28,11 @@ body:
       description: One code block per criterion, with the command and the expected output.
       placeholder: |
         ```sh
-        cargo test -p relativist-core --lib merge::
+        <command that proves the criterion>
+        # expected: <the output that means it passed>
+        ```
+        ```sh
+        cargo test -p my-crate --lib parser::
         # expected: test result: ok
         ```
     validations:
@@ -53,7 +57,12 @@ body:
     id: source
     attributes:
       label: Spec source
-      description: Link to the doc, ADR or parent issue this comes from.
+      description: >-
+        Link to the doc, ADR or parent issue this comes from. A spec longer than this form follows
+        https://github.com/andrade-filipe/.github/blob/main/SPEC_TEMPLATE.md (one page at most).
+        Write `This issue` when the form itself is the whole spec.
+    validations:
+      required: true
   - type: dropdown
     id: autonomy
     attributes:
