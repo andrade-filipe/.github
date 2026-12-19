@@ -20,3 +20,23 @@ jobs:
         with:
           persist-credentials: false
       - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+
+  forms-and-intake:
+    name: issue forms schema + intake tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Issue forms and config match GitHub's schema
+        run: |
+          pipx run check-jsonschema==0.40.0 --builtin-schema vendor.github-issue-forms \
+            .github/ISSUE_TEMPLATE/bug.yml .github/ISSUE_TEMPLATE/task.yml .github/ISSUE_TEMPLATE/spike.yml
+          pipx run check-jsonschema==0.40.0 --builtin-schema vendor.github-issue-config \
+            .github/ISSUE_TEMPLATE/config.yml
+      - name: Intake script against fixture issues
+        run: |
+          python3 -c 'import yaml' || { sudo apt-get update -q && sudo apt-get install -y python3-yaml; }
+          node tests/intake.test.mjs
