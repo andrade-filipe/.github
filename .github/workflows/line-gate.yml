@@ -10,7 +10,7 @@ on:
       model: { type: string, default: claude-sonnet-5-6 }
       anthropic_rule: { type: string, default: "" }
       anthropic_org: { type: string, default: "" }
-      app_bot: { type: string, default: "" }
+      app_bot: { type: string, default: "andrade-filipe-line[bot]" }
       minutes: { type: number, default: 15 } # for check.sh; over it, the check is red and goes back to the author
       max_lines: { type: number, default: 800 }
       max_total: { type: number, default: 3000 }
@@ -112,23 +112,3 @@ jobs:
         with: { repository: "${{ job.workflow_repository }}", ref: "${{ job.workflow_sha }}", path: .line, persist-credentials: false }
       - env: { GH_TOKEN: "${{ github.token }}", CHECK: "${{ needs.check.result }}", WHY: "${{ needs.guard.outputs.why }}", SPLIT: "${{ needs.guard.outputs.split }}", BRAKE: "${{ needs.guard.outputs.brake }}", ROUND: "${{ needs.guard.outputs.round }}", ANSWER: "${{ needs.review.outputs.answer }}" }
         run: .line/line/report.sh
-
-  land: # Stand-in for the App: a merge made with the job's own token starts no `push` and closes no issue. With the App, delete this job.
-    needs: [check, guard, review]
-    runs-on: ${{ inputs.runner_small }}
-    timeout-minutes: 5
-    permissions: { contents: read, pull-requests: read, issues: write, actions: write }
-    steps:
-      - env: { GH_TOKEN: "${{ github.token }}" }
-        run: |
-          for _ in $(seq 18); do
-            merge=$(gh api "repos/$GH_REPO/pulls/$PR" --jq 'select(.merged) | "\(.merged_by.login) \(.merge_commit_sha)"')
-            [ -z "$merge" ] || break; sleep 5
-          done
-          [[ $merge == "github-actions[bot] "* ]] || { echo "not merged by the token of a job: ${merge:-still open}"; exit 0; }
-          gh workflow run after.yml -f sha="${merge#* }"
-          # "Closes #N" counts for issues of this repository; in a branch of the author, only for its own issue.
-          for n in $(gh pr view "$PR" --json closingIssuesReferences --jq ".closingIssuesReferences[] | select(.url | startswith(\"$GITHUB_SERVER_URL/$GH_REPO/issues/\")) | .number"); do
-            [[ $BRANCH != agent/issue-* || $BRANCH = "agent/issue-$n" ]] || continue
-            gh issue close "$n"
-          done
