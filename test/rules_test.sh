@@ -46,12 +46,18 @@ login() { echo "T = 'sk-""ant-oat01-FAKE'" > src/a.py; printf 'caf\351\n' > src/
 vanish() { sed -i '/test_v[2345]/d' tests/test_a.py; png b > src/logo.png; }
 renamed_skip() { sed -i '1i from unittest import skip as later' tests/test_a.py; }
 servers() { echo '{}' > src/.mcp.json; }
+mute() { mkdir -p core; printf '[package]\nname = "core"\n\n[lib]\n  test = false\n' > core/Cargo.toml; }
+no_auto() { printf '[package]\nname = "a"\nautotests=false\n' > Cargo.toml; }
+flag() { echo 'let test = false;' > src/a.rs; printf '[package]\nname = "a"\n[lib]\ntest = true\n' > Cargo.toml; }
 hook() { mkdir src/.claude; echo '{}' > src/.claude/settings.json; }
 guard image;        ok "a good change with an image enters" $code
 guard secret;       grep -q 'looks like a secret' output; ok "a secret beside an image" $?
 guard login;        grep -q 'looks like a secret' output; ok "a login beside another encoding" $?
 guard vanish;       grep -q 'more test(s) than it adds' output; ok "tests that vanish beside an image" $?
 guard renamed_skip; grep -q 'silences a test' output; ok "a skip under another name" $?
+guard mute;         [ $code = 1 ] && grep -q 'silences a test: .*test = false' output; ok "a crate whose tests are switched off in Cargo.toml" $?
+guard no_auto;      [ $code = 1 ] && grep -q 'silences a test: .*autotests' output; ok "the test files switched off in Cargo.toml" $?
+guard flag;         ok "a variable called test enters" $code
 guard servers;      grep -q 'only the owner may change' output; ok ".mcp.json in any folder" $?
 guard hook;         grep -q 'only the owner may change' output; ok ".claude in any folder, with no line in CODEOWNERS" $?
 few=$(declare -f base)
@@ -102,6 +108,7 @@ facts() {
   env BASE=HEAD HEAD=HEAD CHECK=success ROUND=1 RENAMED='' "$@" bash "$line/facts.sh" > log 2>&1; code=$?
 }
 facts DRAFT=true GUARD=success UPDATE='' BRAKE='' OTHER='';                [ $code != 0 ] && grep -q 'draft: the reviewer waits' log; ok "a draft calls no model" $?
+facts DRAFT=false GUARD=failure UPDATE='' BRAKE='' OTHER='' ROUND='';      [ $code != 0 ] && grep -q 'guard did not finish' log && no grep -q 'three rounds' log; ok "without a round, the reason is the guard" $?
 facts DRAFT=false GUARD=failure UPDATE=semver-patch BRAKE=1 OTHER='';      grep -q '"decision":"approve"' output; ok "Dependabot under the brake is judged" $?
 facts DRAFT=false GUARD=failure UPDATE=semver-patch BRAKE=1 OTHER=secret;  no [ $code = 0 ]; ok "Dependabot with another reason is not" $?
 

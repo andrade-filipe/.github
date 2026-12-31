@@ -6,6 +6,7 @@ set -euo pipefail
 [ "$CHECK" = success ] || { echo "check is red: no model is called"; exit 1; }
 [ "$DRAFT" != true ] || { echo "draft: the reviewer waits until it is ready"; exit 1; }
 if approved; then printf 'approved=true\nsettled=true\n' >> "$GITHUB_OUTPUT"; exit 0; fi
+[ -n "$ROUND" ] || { echo "guard did not finish: its own log says why"; exit 1; }
 [ "$ROUND" -le 3 ] || { echo "three rounds are over: only the owner's approval counts now"; exit 1; }
 if [ -n "$UPDATE" ]; then # Dependabot: its runs have no login for the model, so a rule answers
   [ "$GUARD" = success ] || { [ -n "$BRAKE" ] && [ -z "$OTHER" ]; } || { echo "guard is red"; exit 1; }
