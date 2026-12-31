@@ -1,0 +1,9 @@
+rules:
+  unpinned-uses: # our own reusable workflows may follow a branch; everybody else is pinned by hash
+    config: { policies: { "andrade-filipe/*": ref-pin, "*": hash-pin } }
+  self-repository: # `./` is the repository that calls, on purpose; `$/` would be this one
+    ignore: [line-gate.yml, line-author.yml, line-after.yml]
+  github-app: # the watchman reads every repository where the App is installed; that is its job
+    ignore: [watch.yml]
+  secrets-inherit: # needed to reach environment secrets; the called workflow is ours
+    ignore: [author.yml, after.yml]

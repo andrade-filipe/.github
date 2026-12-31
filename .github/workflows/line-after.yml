@@ -1,0 +1,52 @@
+# Checks the default branch after every merge. If this merge broke it, opens the revert, which goes through the same three checks.
+name: line-after
+on:
+  workflow_call:
+    inputs:
+      runner: { type: string, default: ubuntu-latest }
+      runner_small: { type: string, default: ubuntu-slim }
+      language: { type: string, default: en } # of all that people read: en or pt
+      minutes: { type: number, default: 50 } # check.sh runs up to three times
+      app_id: { type: string, default: "" }
+    secrets: { APP_KEY: { required: false }, DEPLOY_KEY: { required: false } }
+permissions: {}
+env: { SHA: "${{ github.event.inputs.sha || github.sha }}", LINE_LANGUAGE: "${{ inputs.language }}" }
+jobs:
+  check:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.minutes }}
+    permissions: { contents: read }
+    outputs: { broke: "${{ steps.check.outputs.broke }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ env.SHA }}", fetch-depth: 2, persist-credentials: false }
+      - if: hashFiles('.github/actions/setup/action.yml') != '' # what this repository needs installed
+        uses: ./.github/actions/setup
+      - id: check # twice, for a flaky test; then the commit before it, so that only the merge that broke it is reverted
+        run: |
+          if ./check.sh || ./check.sh; then exit 0; fi
+          git checkout -qf HEAD^ && ./check.sh && echo "broke=true" >> "$GITHUB_OUTPUT"
+          exit 1
+
+  revert:
+    needs: check
+    if: ${{ failure() && needs.check.outputs.broke == 'true' && vars.AGENTS_ON == 'true' }}
+    runs-on: ${{ inputs.runner_small }}
+    timeout-minutes: 5
+    environment: line
+    permissions: { contents: write, pull-requests: write, issues: write } # with the App: contents: read
+    steps:
+      - id: app
+        if: inputs.app_id != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with: { app-id: "${{ inputs.app_id }}", private-key: "${{ secrets.APP_KEY }}", permission-contents: write, permission-pull-requests: write, permission-issues: write }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: true, token: "${{ steps.app.outputs.token || github.token }}", ssh-key: "${{ secrets.DEPLOY_KEY }}" }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: "${{ job.workflow_repository }}", ref: "${{ job.workflow_sha }}", path: .line, persist-credentials: false }
+      - env: { GH_TOKEN: "${{ steps.app.outputs.token || github.token }}", APP: "${{ inputs.app_id }}", GH_REPO: "${{ github.repository }}" }
+        run: |
+          . .line/line/lib.sh
+          pr=$(gh api "repos/$GH_REPO/commits/$SHA/pulls" --jq '.[0].number')
+          url=$(gh pr revert "$pr" --title "$(text revert-title "$pr")" --body "$(text revert-body "$pr" "$GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID")")
+          .line/line/arm.sh "$(gh pr view "$url" --json headRefName --jq .headRefName)"

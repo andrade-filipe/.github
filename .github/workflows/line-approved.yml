@@ -1,0 +1,19 @@
+# The owner's approval of a commit re-runs what was red on it. A re-run keeps the pull_request event, so its checks count.
+name: line-approved
+on:
+  workflow_call:
+    inputs: { runner_small: { type: string, default: ubuntu-slim } }
+permissions: {}
+jobs:
+  rerun:
+    if: github.event.review.state == 'approved' && github.event.review.user.login == github.repository_owner
+    runs-on: ${{ inputs.runner_small }}
+    timeout-minutes: 45 # longer than the check (15) plus the review (15), which it waits for
+    permissions: { actions: write, pull-requests: write, issues: write }
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", PR: "${{ github.event.pull_request.number }}", HEAD: "${{ github.event.review.commit_id }}" }
+    steps:
+      - run: |
+          run=$(gh api "repos/$GH_REPO/actions/workflows/pr.yml/runs?event=pull_request&head_sha=$HEAD" --jq '.workflow_runs[0].id')
+          gh run watch "$run" --interval 10 > /dev/null
+          if [ "$(gh run view "$run" --json conclusion --jq .conclusion)" != success ]; then gh run rerun "$run" --failed; fi
+          gh api -X DELETE "repos/$GH_REPO/issues/$PR/labels/needs-owner" --silent || true

@@ -1,0 +1,134 @@
+# The three required checks: `line / check`, `line / guard`, `line / review`.
+# GitHub counts a skipped check as passed, so a required job is never skipped by a condition: it fails in a step.
+name: line-gate
+on:
+  workflow_call:
+    inputs: # a repository changes them in its caller, which only the owner edits. Not in variables: whoever can push can write those
+      runner: { type: string, default: ubuntu-latest }
+      runner_small: { type: string, default: ubuntu-slim }
+      language: { type: string, default: en } # of all that people read: en or pt
+      model: { type: string, default: claude-sonnet-5-6 }
+      anthropic_rule: { type: string, default: "" }
+      anthropic_org: { type: string, default: "" }
+      app_bot: { type: string, default: "" }
+      minutes: { type: number, default: 15 } # for check.sh; over it, the check is red and goes back to the author
+      max_lines: { type: number, default: 800 }
+      max_total: { type: number, default: 3000 }
+    secrets: { CLAUDE_CODE_OAUTH_TOKEN: { required: false } }
+permissions: {}
+env:
+  GH_REPO: ${{ github.repository }}
+  LINE_LANGUAGE: ${{ inputs.language }}
+  OWNER: ${{ github.repository_owner }}
+  PR: ${{ github.event.pull_request.number }}
+  BASE: ${{ github.event.pull_request.base.sha }}
+  BASE_REF: ${{ github.event.pull_request.base.ref }}
+  DEFAULT: ${{ github.event.repository.default_branch }}
+  HEAD: ${{ github.event.pull_request.head.sha }}
+  BRANCH: ${{ github.event.pull_request.head.ref }}
+  AGENTS_ON: ${{ vars.AGENTS_ON }}
+  DRAFT: ${{ github.event.pull_request.draft }}
+jobs:
+  check:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.minutes }}
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - if: hashFiles('.github/actions/setup/action.yml') != '' # what this repository needs installed
+        uses: ./.github/actions/setup
+      - run: ./check.sh
+
+  guard:
+    runs-on: ${{ inputs.runner_small }}
+    timeout-minutes: 5
+    permissions: { contents: read, pull-requests: read, actions: read }
+    outputs: { why: "${{ steps.guard.outputs.why }}", split: "${{ steps.guard.outputs.split }}", brake: "${{ steps.guard.outputs.brake }}", renamed: "${{ steps.guard.outputs.renamed }}", round: "${{ steps.guard.outputs.round }}", undo: "${{ steps.guard.outputs.undo }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ github.event.pull_request.head.sha }}", fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: "${{ job.workflow_repository }}", ref: "${{ job.workflow_sha }}", path: .line, persist-credentials: false }
+      - id: guard
+        env: { GH_TOKEN: "${{ github.token }}", CREATED: "${{ github.event.pull_request.created_at }}", AUTHOR: "${{ github.event.pull_request.user.login }}", APP_BOT: "${{ inputs.app_bot }}", MAX_LINES: "${{ inputs.max_lines }}", MAX_TOTAL: "${{ inputs.max_total }}" }
+        run: .line/line/guard.sh
+
+  review:
+    needs: [check, guard]
+    if: ${{ !cancelled() }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    permissions: { contents: read, pull-requests: read, id-token: write }
+    outputs: { answer: "${{ steps.verdict.outputs.answer }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ github.event.pull_request.head.sha }}", fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: "${{ job.workflow_repository }}", ref: "${{ job.workflow_sha }}", path: .line, persist-credentials: false }
+      - id: deps
+        if: github.event.pull_request.user.login == 'dependabot[bot]'
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      - id: facts
+        env: { GH_TOKEN: "${{ github.token }}", CHECK: "${{ needs.check.result }}", ROUND: "${{ needs.guard.outputs.round }}", RENAMED: "${{ needs.guard.outputs.renamed }}", UNDO: "${{ needs.guard.outputs.undo }}", GUARD: "${{ needs.guard.result }}", OTHER: "${{ needs.guard.outputs.why }}${{ needs.guard.outputs.split }}", BRAKE: "${{ needs.guard.outputs.brake }}", UPDATE: "${{ steps.deps.outputs.update-type }}" }
+        run: .line/line/facts.sh
+      - if: steps.facts.outputs.settled != 'true'
+        run: .line/line/isolate.sh
+      - id: fake # a pretend API answers, only in the repository where the line is tested
+        if: github.repository == 'andrade-filipe/linha-sandbox' && vars.MODEL_STUB == 'true' && steps.facts.outputs.settled != 'true'
+        run: .line/test/fake.sh review
+      - id: claude
+        if: steps.facts.outputs.settled != 'true'
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        env: { CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1", ANTHROPIC_BASE_URL: "${{ steps.fake.outputs.url }}" }
+        with:
+          settings: '{"permissions":{"blockReadsOutsideWorkingDirectories":true}}'
+          anthropic_federation_rule_id: ${{ inputs.anthropic_rule }}
+          anthropic_organization_id: ${{ inputs.anthropic_org }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allowed_bots: "github-actions[bot],${{ inputs.app_bot }}"
+          prompt: Read `.line/line/review.md` and do what it says. Write in ${{ inputs.language == 'pt' && 'simple Brazilian Portuguese' || 'simple English' }}.
+          claude_args: |
+            --model ${{ inputs.model }} --effort medium --permission-mode default
+            --allowedTools "Read,Grep,Glob" --disallowedTools "Read(//proc/**),Read(/${{ runner.temp }}/**)"
+            --json-schema '{"type":"object","additionalProperties":false,"required":["decision","summary","findings","question","recommendation"],"properties":{"decision":{"enum":["approve","reject","ask"]},"summary":{"type":"string"},"question":{"type":"string"},"recommendation":{"type":"string"},"findings":{"type":"array","items":{"type":"string"}}}}'
+      - id: verdict
+        env: { ANSWER: "${{ steps.facts.outputs.rule || steps.claude.outputs.structured_output }}", APPROVED: "${{ steps.facts.outputs.approved }}" }
+        run: |
+          if [ "$APPROVED" = true ]; then echo "the owner approved this commit"; exit 0; fi
+          echo "answer=$(jq -c . <<< "$ANSWER")" >> "$GITHUB_OUTPUT"
+          jq -r '.summary' <<< "$ANSWER" | { grep -v 'sk-ant' || true; } >> "$GITHUB_STEP_SUMMARY" # what does not block, such as a missing test, is read here
+          jq -e '.decision == "approve"' <<< "$ANSWER"
+
+  report: # no model: says why on the pull request, then wakes the author or calls the owner
+    needs: [check, guard, review]
+    if: ${{ !cancelled() && contains(needs.*.result, 'failure') && vars.AGENTS_ON == 'true' && !github.event.pull_request.draft }}
+    runs-on: ${{ inputs.runner_small }}
+    timeout-minutes: 5
+    permissions: { contents: read, pull-requests: write, issues: write, actions: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: "${{ job.workflow_repository }}", ref: "${{ job.workflow_sha }}", path: .line, persist-credentials: false }
+      - env: { GH_TOKEN: "${{ github.token }}", CHECK: "${{ needs.check.result }}", WHY: "${{ needs.guard.outputs.why }}", SPLIT: "${{ needs.guard.outputs.split }}", BRAKE: "${{ needs.guard.outputs.brake }}", ROUND: "${{ needs.guard.outputs.round }}", ANSWER: "${{ needs.review.outputs.answer }}" }
+        run: .line/line/report.sh
+
+  land: # Stand-in for the App: a merge made with the job's own token starts no `push` and closes no issue. With the App, delete this job.
+    needs: [check, guard, review]
+    runs-on: ${{ inputs.runner_small }}
+    timeout-minutes: 5
+    permissions: { contents: read, pull-requests: read, issues: write, actions: write }
+    steps:
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          for _ in $(seq 18); do
+            merge=$(gh api "repos/$GH_REPO/pulls/$PR" --jq 'select(.merged) | "\(.merged_by.login) \(.merge_commit_sha)"')
+            [ -z "$merge" ] || break; sleep 5
+          done
+          [[ $merge == "github-actions[bot] "* ]] || { echo "not merged by the token of a job: ${merge:-still open}"; exit 0; }
+          gh workflow run after.yml -f sha="${merge#* }"
+          # "Closes #N" counts for issues of this repository; in a branch of the author, only for its own issue.
+          for n in $(gh pr view "$PR" --json closingIssuesReferences --jq ".closingIssuesReferences[] | select(.url | startswith(\"$GITHUB_SERVER_URL/$GH_REPO/issues/\")) | .number"); do
+            [[ $BRANCH != agent/issue-* || $BRANCH = "agent/issue-$n" ]] || continue
+            gh issue close "$n"
+          done
