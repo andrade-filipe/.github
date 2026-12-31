@@ -36,5 +36,5 @@ git push -q "${again[@]}" origin "HEAD:refs/heads/$BRANCH"
 printf '%s\n\nCloses #%s\n' "$(own body)" "$ISSUE" > "$out/body.md"
 if [ -z "$pr" ]; then
   gh pr create --head "$BRANCH" --title "$(own title)" --body-file "$out/body.md"
-  "$(dirname "$0")/arm.sh" "$BRANCH"
+  gh pr merge "$BRANCH" --auto --squash # it enters by itself once the required checks pass
 fi

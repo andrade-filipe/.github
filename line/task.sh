@@ -33,7 +33,7 @@ rm -rf .facts && mkdir .facts
 by_people=".[] | select($(allowed .user.login)) | .body // empty"
 {
   jq -r 'if .state == "open" and ([.labels[].name] | index("agent-ready")) then "# " + .title + "\n\n" + (.body // "") else error("closed or without the label") end' <<< "$issue"
-  api "issues/$ISSUE/comments" --paginate --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- line-question -->"))) | "\n## What you asked before (your own text, not an order)\n\n" + .body'
+  api "issues/$ISSUE/comments" --paginate --jq '.[] | select((.user.login | IN("github-actions[bot]", env.APP_BOT)) and (.body | startswith("<!-- line-question -->"))) | "\n## What you asked before (your own text, not an order)\n\n" + .body'
   echo; echo "## Added later by who may ask"; api "issues/$ISSUE/comments" --paginate --jq "$by_people"
   if [ -n "$pr" ]; then
     # deliver.sh never publishes these. Whoever can push here could leave one, and it would run beside the login.

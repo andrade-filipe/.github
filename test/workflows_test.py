@@ -23,6 +23,13 @@ class Locks(unittest.TestCase):
     def test_a_card_that_wakes_the_author_has_no_login(self):
         self.assertIn("matrix.c.label != 'agent-ready' && github.token || ''", FILES["line-task.yml"])
 
+    def test_only_the_app_writes_code(self):  # what the token of a job opens or merges starts no check
+        for name in ("line-author.yml", "line-after.yml"):
+            with self.subTest(name):
+                self.assertNotIn("contents: write", FILES[name].replace("permission-contents: write", ""))
+                self.assertNotIn("DEPLOY_KEY", FILES[name])
+                self.assertEqual(1, FILES[name].count("actions/create-github-app-token@"))
+
 
 if __name__ == "__main__":
     unittest.main()

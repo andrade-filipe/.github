@@ -7,8 +7,8 @@ on:
       runner_small: { type: string, default: ubuntu-slim }
       language: { type: string, default: en } # of all that people read: en or pt
       minutes: { type: number, default: 50 } # check.sh runs up to three times
-      app_id: { type: string, default: "" }
-    secrets: { APP_KEY: { required: false }, DEPLOY_KEY: { required: false } }
+      app_id: { type: string, default: Iv23li1Wd5bhvmoIGYKT } # the Client ID of the App
+    secrets: { APP_KEY: { required: false } }
 permissions: {}
 env: { SHA: "${{ github.event.inputs.sha || github.sha }}", LINE_LANGUAGE: "${{ inputs.language }}" }
 jobs:
@@ -34,19 +34,18 @@ jobs:
     runs-on: ${{ inputs.runner_small }}
     timeout-minutes: 5
     environment: line
-    permissions: { contents: write, pull-requests: write, issues: write } # with the App: contents: read
+    permissions: { contents: read } # it writes with the token of the App
     steps:
       - id: app
-        if: inputs.app_id != ''
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with: { app-id: "${{ inputs.app_id }}", private-key: "${{ secrets.APP_KEY }}", permission-contents: write, permission-pull-requests: write, permission-issues: write }
+        with: { client-id: "${{ inputs.app_id }}", private-key: "${{ secrets.APP_KEY }}", permission-contents: write, permission-pull-requests: write, permission-issues: write }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { fetch-depth: 0, persist-credentials: true, token: "${{ steps.app.outputs.token || github.token }}", ssh-key: "${{ secrets.DEPLOY_KEY }}" }
+        with: { fetch-depth: 0, persist-credentials: true, token: "${{ steps.app.outputs.token }}" }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { repository: "${{ job.workflow_repository }}", ref: "${{ job.workflow_sha }}", path: .line, persist-credentials: false }
-      - env: { GH_TOKEN: "${{ steps.app.outputs.token || github.token }}", APP: "${{ inputs.app_id }}", GH_REPO: "${{ github.repository }}" }
+      - env: { GH_TOKEN: "${{ steps.app.outputs.token }}", GH_REPO: "${{ github.repository }}" }
         run: |
           . .line/line/lib.sh
           pr=$(gh api "repos/$GH_REPO/commits/$SHA/pulls" --jq '.[0].number')
           url=$(gh pr revert "$pr" --title "$(text revert-title "$pr")" --body "$(text revert-body "$pr" "$GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID")")
-          .line/line/arm.sh "$(gh pr view "$url" --json headRefName --jq .headRefName)"
+          gh pr merge "$url" --auto --squash

@@ -11,9 +11,6 @@ stuck() { # <number> <labels> <why> <command that tries again>
   api "issues/$1/comments" -f body="$(text stuck "$3" "$OWNER")" && call_owner "$1" && called=$((called + 1))
 }
 reopen() { gh pr close "$1" && gh pr reopen "$1" && gh pr merge "$1" --auto --squash; } # only the App's token starts the checks this way
-arm() { # <pull request> <run>. It enters at once, so `land` runs again (with the App, only the first command)
-  gh pr merge "$1" --auto --squash && gh run rerun --job "$(gh run view "$2" --json jobs --jq '.jobs[] | select(.name | endswith("/ land")) | .databaseId')"
-}
 one() { # <title> <body>: a single open issue for a cause that is not one pull request's
   [ -z "$(gh issue list -l needs-owner --json title --jq ".[] | select(.title == \"$1\") | .title")" ] || return
   gh issue create -t "$1" -b "$2" -l needs-owner -a "$OWNER" && called=$((called + 1))
@@ -52,7 +49,7 @@ for entry in $REPOS; do # owner/name, or owner/name:pt where people read Portugu
     elif api "issues/$n/comments" --paginate --jq '.[] | select(.user.login == "github-actions[bot]") | .body' | grep "judged:$sha"; then
       if [[ $branch == agent/issue-* ]]; then stuck "$n" "$labels" "$(text stuck-not-fixed)" gh workflow run author.yml -f issue="${branch##*-}"
       elif [[ $at < $(date -u -d "-1 day" +%FT%TZ) ]]; then stuck "$n" retried "$(text stuck-refused)"; fi
-    elif [ "$conclusion" = success ] && [ "$armed" = false ]; then stuck "$n" "$labels" "$(text stuck-not-armed)" arm "$n" "$run"
+    elif [ "$conclusion" = success ] && [ "$armed" = false ]; then stuck "$n" "$labels" "$(text stuck-not-armed)" gh pr merge "$n" --auto --squash
     elif [ "$conclusion" = success ]; then stuck "$n" retried "$(text stuck-green "$(gh pr view "$n" --json mergeStateStatus --jq .mergeStateStatus)")"
     elif [[ " $labels " == *" retried "* ]]; then mute+=("$n")
     else stuck "$n" "$labels" "$(text stuck-undecided "$conclusion")" gh run rerun "$run" --failed; fi

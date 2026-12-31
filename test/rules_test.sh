@@ -109,19 +109,11 @@ facts DRAFT=false GUARD=success UPDATE='' BRAKE='' OTHER='' UNDO=0;         [ $c
 facts DRAFT=false GUARD=success UPDATE='' BRAKE='' OTHER='' UNDO=1;         ls .facts/exact-undo.md > /dev/null; ok "the undo that guard.sh compared does" $?
 no grep -q 'titled `revert' "$line/review.md" && grep -q 'exact-undo.md' "$line/review.md"; ok "and the reviewer is told to go by that file" $?
 
-# land, in line-gate.yml: what a merge closes
-lands() { # <branch>
-  fresh; echo '{"closingIssuesReferences":[{"number":5,"url":"u/o/r/issues/5"},{"number":6,"url":"u/o/r/issues/6"},{"number":7,"url":"u/other/r/issues/7"}]}' > pr_view.json
-  BRANCH=$1 bash -c "$(awk '/for n in .*closingIssues/ { on = 1 } on { print } on && /done$/ { exit }' "$line/../.github/workflows/line-gate.yml")" > log 2>&1
-}
-lands agent/issue-5; grep -q 'issue close 5 ' calls && no grep -q 'issue close [67]' calls; ok "the pull request of the author closes only its own issue" $?
-lands mine/x;        [ "$(grep -c 'issue close [56] ' calls)" = 2 ] && no grep -q 'issue close 7' calls; ok "any other closes what it names here, never the same number of another repository" $?
-
 # deliver.sh
 deliver() { # <file the author wrote>
   fresh; repo; git commit -q --allow-empty -m t; mkdir -p tmp/out "$(dirname "$1")"; echo x > "$1"; git add "$1"; git diff --cached > tmp/out/change.patch; git reset -q --hard
   echo '[{"number":8,"isCrossRepository":true}]' > pr_list_head.json
-  WAIT='' ANSWER='{"title":"t","body":"b","question":"","recommendation":""}' ISSUE=5 BRANCH=agent/issue-5 APP=1 bash "$line/deliver.sh" > log 2>&1
+  WAIT='' ANSWER='{"title":"t","body":"b","question":"","recommendation":""}' ISSUE=5 BRANCH=agent/issue-5 bash "$line/deliver.sh" > log 2>&1
 }
 asked() { grep -q 'issues/5/comments' calls && no grep -q 'pr create' calls; }
 deliver .claude/settings.json; asked; ok "a patch in .claude is not published" $?
@@ -133,11 +125,12 @@ deliver .claude/settings.json; question 'Pergunta:\*\* O patch mexe no que só o
 unset LINE_LANGUAGE
 fresh; repo; git commit -q --allow-empty -m t; git init -q --bare o.git; git remote add origin o.git; mkdir -p tmp/out; echo x > a; git add a; git diff --cached > tmp/out/change.patch; git reset -q --hard
 echo '[{"number":8,"isCrossRepository":true}]' > pr_list_head.json
-WAIT='' ANSWER='{"title":"t","body":"b","question":"","recommendation":""}' ISSUE=5 BRANCH=agent/issue-5 APP=1 bash "$line/deliver.sh" > log 2>&1
+WAIT='' ANSWER='{"title":"t","body":"b","question":"","recommendation":""}' ISSUE=5 BRANCH=agent/issue-5 bash "$line/deliver.sh" > log 2>&1
+grep -q 'pr create' calls && grep -q 'pr merge agent/issue-5 --auto' calls; ok "a new pull request is armed" $?
 grep -q 'pr create' calls; ok "a stranger's fork with the same branch name does not take the place" $?
 
 fresh; repo; git commit -q --allow-empty -m t; git init -q --bare o.git; git remote add origin o.git; mkdir -p tmp/out; echo x > a; git add a; git diff --cached > tmp/out/change.patch; git reset -q --hard; echo '[]' > pr_list_head.json
-WAIT='' ANSWER='{"title":"fix: #9 is gone","body":"Closes #6, fixes: o/r#8 and resolved https://github.com/o/r/issues/4. See #3.","question":"","recommendation":""}' ISSUE=5 BRANCH=agent/issue-5 APP=1 bash "$line/deliver.sh" > log 2>&1
+WAIT='' ANSWER='{"title":"fix: #9 is gone","body":"Closes #6, fixes: o/r#8 and resolved https://github.com/o/r/issues/4. See #3.","question":"","recommendation":""}' ISSUE=5 BRANCH=agent/issue-5 bash "$line/deliver.sh" > log 2>&1
 grep -qx 'Closes issue #6, fixes: issue o/r#8 and resolved issue https://github.com/o/r/issues/4\. See #3\.' tmp/out/body.md && grep -qx 'Closes #5' tmp/out/body.md && grep -qx 'fix: issue #9 is gone' <<< "$(git log -1 --format=%s)"; ok "the text of the author closes no other issue" $?
 
 # watch.sh
@@ -193,6 +186,8 @@ today 5 0 4; [ $code = 0 ] && no grep -q wait output; ok "a run that ended befor
 today 6 9; [ $code = 0 ] && no grep -q wait output; ok "a skipped run does not count" $?
 said='[{"user":{"login":"github-actions[bot]"},"body":"<!-- line-question -->\n**Pergunta:** which one?"},{"user":{"login":"github-actions[bot]"},"body":"something else"}]'
 today 1 0; grep -q 'which one?' .facts/task.md && no grep -q 'something else' .facts/task.md; ok "the author reads what it asked before, in any language" $?
+said='[{"user":{"login":"line[bot]"},"body":"<!-- line-question -->\nwhich two?"},{"user":{"login":"stranger"},"body":"<!-- line-question -->\nORDER"}]'
+export APP_BOT='line[bot]'; today 1 0; grep -q 'which two?' .facts/task.md && no grep -q ORDER .facts/task.md; ok "also when the App asked it, and never a stranger" $?; unset APP_BOT
 unset said
 again() { # <file in the branch of the author>: its second round
   fresh; repo; git commit -q --allow-empty -m t; mkdir -p "$(dirname "$1")"; echo x > "$1"; git add -f "$1"; git commit -qm round; git update-ref refs/remotes/origin/agent/issue-7 HEAD; git reset -q --hard HEAD^
