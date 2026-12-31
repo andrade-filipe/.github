@@ -1,0 +1,5 @@
+paths:
+  .github/workflows/*.yml:
+    ignore: ['property "workflow_(repository|sha)" is not defined', 'unexpected key "queue" for "concurrency"'] # newer than actionlint 1.7.12
+  .github/workflows/rust-ci.yml: # only in andrade-filipe/.github: TEST_ARGS is a list of words on purpose
+    ignore: ['SC2086']

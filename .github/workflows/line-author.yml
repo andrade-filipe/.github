@@ -1,0 +1,133 @@
+# An issue the owner labelled `agent-ready` becomes a pull request.
+# `write` has the model and no key; `pack` has neither; `deliver` has the key and no model.
+name: line-author
+on:
+  workflow_call:
+    inputs:
+      issue: { type: string, required: true }
+      starters: { type: string, default: "[]" } # JSON list: who, besides the owner, may put agent-ready and give instructions; never who may approve
+      runner: { type: string, default: ubuntu-latest }
+      runner_small: { type: string, default: ubuntu-slim }
+      language: { type: string, default: en } # of all that people read: en or pt
+      model: { type: string, default: claude-sonnet-5-6 }
+      anthropic_rule: { type: string, default: "" }
+      anthropic_org: { type: string, default: "" }
+      app_id: { type: string, default: "" }
+      app_bot: { type: string, default: "" }
+      max_per_day: { type: number, default: 6 } # runs in which the model started; over it, the issue waits for tomorrow. It keeps the quota of the subscription
+      hosts: { type: string, default: "[]" } # JSON list: the only addresses the commands of the model may reach
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: { required: false }
+      APP_KEY: { required: false }
+      DEPLOY_KEY: { required: false }
+permissions: {}
+env:
+  GH_REPO: ${{ github.repository }}
+  LINE_LANGUAGE: ${{ inputs.language }}
+  OWNER: ${{ github.repository_owner }}
+  ISSUE: ${{ inputs.issue }}
+  BRANCH: agent/issue-${{ inputs.issue }}
+jobs:
+  hear: # no model: the owner spoke, so the issue leaves the owner's list. Nobody else goes past a question that waits
+    if: github.event_name == 'workflow_dispatch' || github.event.sender.login == github.repository_owner || contains(fromJSON(inputs.starters), github.event.sender.login)
+    runs-on: ${{ inputs.runner_small }}
+    timeout-minutes: 5
+    permissions: { issues: write }
+    steps:
+      - env: { GH_TOKEN: "${{ github.token }}", WHO: "${{ github.event.sender.login }}" }
+        run: |
+          gh api "repos/$GH_REPO/issues/$ISSUE" --jq '.labels[].name' | grep -x needs-owner > /dev/null || exit 0
+          [ "$WHO" = "$OWNER" ] || { echo "the issue waits for the owner: only the owner goes on"; exit 1; }
+          gh api "repos/$GH_REPO/issues/$ISSUE/labels/needs-owner" -X DELETE --silent
+
+  write:
+    needs: hear
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 30
+    permissions: { contents: read, issues: read, pull-requests: read, actions: read, id-token: write }
+    outputs: { sha: "${{ steps.task.outputs.sha }}", wait: "${{ steps.task.outputs.wait }}", answer: "${{ steps.claude.outputs.structured_output }}" }
+    steps:
+      - if: vars.AGENTS_ON != 'true'
+        run: echo "agents are switched off"; exit 1
+      - if: github.ref != format('refs/heads/{0}', github.event.repository.default_branch) # the button takes any branch, and what it brings would run beside the login
+        run: echo "the author starts only from the default branch"; exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: "${{ job.workflow_repository }}", ref: "${{ job.workflow_sha }}", path: .line, persist-credentials: false }
+      - if: hashFiles('.github/actions/setup/action.yml') != '' # what this repository needs installed. Before `task`, which may bring the branch of the author
+        uses: ./.github/actions/setup
+      - id: task
+        env: { GH_TOKEN: "${{ github.token }}", MAX_PER_DAY: "${{ inputs.max_per_day }}", STARTERS: "${{ inputs.starters }}" }
+        run: .line/line/task.sh
+      - if: steps.task.outputs.wait == ''
+        run: .line/line/isolate.sh
+      - id: fake # a pretend API answers, only in the repository where the line is tested
+        if: github.repository == 'andrade-filipe/linha-sandbox' && vars.MODEL_STUB == 'true' && steps.task.outputs.wait == ''
+        run: .line/test/fake.sh write
+      - id: claude
+        if: steps.task.outputs.wait == ''
+        env: { CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1", ANTHROPIC_BASE_URL: "${{ steps.fake.outputs.url }}" } # the commands of the model do not see the login
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          # Commands reach only `hosts` and write in this folder, never in .git nor in what git, bash and the actions read after the model.
+          settings: '{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"filesystem":{"denyWrite":["${{ github.workspace }}/.git","${{ runner.temp }}","~/.gitconfig","~/.config","~/.bashrc","~/.profile"]},"network":{"strictAllowlist":true,"allowedDomains":${{ inputs.hosts }}}}}'
+          allowed_non_write_users: ${{ github.repository_owner }} # opens nothing new; it makes the action clean PATH and the environment after the model
+          anthropic_federation_rule_id: ${{ inputs.anthropic_rule }}
+          anthropic_organization_id: ${{ inputs.anthropic_org }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allowed_bots: "github-actions[bot],${{ inputs.app_bot }}"
+          prompt: Read `.line/line/author.md` and do what it says. Write in ${{ inputs.language == 'pt' && 'simple Brazilian Portuguese' || 'simple English' }}.
+          claude_args: |
+            --model ${{ inputs.model }} --effort medium
+            --allowedTools "Bash,Read,Grep,Glob,Edit(*),Write(*)" --disallowedTools "Read(//proc/**),Read(/${{ runner.temp }}/**)"
+            --json-schema '{"type":"object","additionalProperties":false,"required":["title","body","question","recommendation"],"properties":{"title":{"type":"string"},"body":{"type":"string"},"question":{"type":"string"},"recommendation":{"type":"string"}}}'
+      - id: tree # all that runs here after the model. Git would obey what it left in the folder, so git runs in `pack`
+        if: steps.task.outputs.wait == ''
+        run: |
+          out=$(/usr/bin/mktemp -d)
+          /usr/bin/tar --exclude=.git --exclude=node_modules --exclude=target --exclude=./.line --exclude=./.facts -cf "$out/tree.tar" .
+          echo "file=$out/tree.tar" >> "$GITHUB_OUTPUT"
+      - if: steps.task.outputs.wait == ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: tree, path: "${{ steps.tree.outputs.file }}", retention-days: 1 }
+
+  pack: # no secret, no id-token: the tree goes over a clean checkout and becomes a patch
+    needs: write
+    if: needs.write.outputs.wait == ''
+    runs-on: ${{ inputs.runner_small }}
+    timeout-minutes: 5
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ needs.write.outputs.sha }}", persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: "${{ job.workflow_repository }}", ref: "${{ job.workflow_sha }}", path: .line, persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: tree, path: "${{ runner.temp }}/in" }
+      - run: .line/line/pack.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: change, path: "${{ runner.temp }}/out", retention-days: 7 } # in a public repository anybody can download it
+
+  deliver:
+    needs: [write, pack]
+    if: ${{ !cancelled() && needs.write.result == 'success' && needs.pack.result != 'failure' }}
+    runs-on: ${{ inputs.runner_small }}
+    timeout-minutes: 5
+    environment: line # its secrets open only to the default branch
+    permissions: { contents: write, pull-requests: write, issues: write } # with the App: contents: read
+    steps:
+      - id: app
+        if: inputs.app_id != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with: { app-id: "${{ inputs.app_id }}", private-key: "${{ secrets.APP_KEY }}", permission-contents: write, permission-pull-requests: write, permission-issues: write }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ needs.write.outputs.sha }}", fetch-depth: 0, persist-credentials: true, token: "${{ steps.app.outputs.token || github.token }}", ssh-key: "${{ secrets.DEPLOY_KEY }}" }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: "${{ job.workflow_repository }}", ref: "${{ job.workflow_sha }}", path: .line, persist-credentials: false }
+      - if: needs.write.outputs.wait == ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: change, path: "${{ runner.temp }}/out" }
+      - env: { GH_TOKEN: "${{ steps.app.outputs.token || github.token }}", APP: "${{ inputs.app_id }}", ANSWER: "${{ needs.write.outputs.answer }}", WAIT: "${{ needs.write.outputs.wait }}" }
+        run: .line/line/deliver.sh

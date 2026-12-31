@@ -1,0 +1,27 @@
+# Once an hour, from one public repository, for all of them. The log is public: watch.sh prints counts, never a name.
+name: watch
+on:
+  schedule: [{ cron: "23 * * * *" }]
+  workflow_dispatch:
+    inputs: { minutes: { type: number, default: 45, description: "Quiet for how long" } }
+concurrency: { group: watch }
+permissions: {}
+jobs:
+  watch:
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    environment: line
+    permissions: { contents: write, pull-requests: write, issues: write, actions: write } # with the App: contents: read
+    steps:
+      - id: app
+        if: vars.APP_ID != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with: { app-id: "${{ vars.APP_ID }}", private-key: "${{ secrets.APP_KEY }}", owner: "${{ github.repository_owner }}" } # no permission-*: this action has none for Variables, and a list would leave AGENTS_ON unreadable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          REPOS: ${{ secrets.WATCH_REPOS || github.repository }} # a secret, so that the log hides it. `owner/name:pt` where people read Portuguese
+          MINUTES: ${{ inputs.minutes || 45 }}
+          HERE_ON: ${{ vars.AGENTS_ON }} # the token of the job reads no variable, not even here
+        run: line/watch.sh
