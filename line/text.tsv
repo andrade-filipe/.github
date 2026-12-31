@@ -18,7 +18,7 @@ rule-question	Do you accept this dependency update?	Aceita esta atualização de
 rule-recommendation	Read the release notes first: it is not a patch or minor update that touches only dependencies.	Ler as notas da versão antes: não é patch nem minor só de dependência.
 report-late	because it ran out of time	porque passou do tempo
 report-undecided	No decision: a job broke or the reviewer did not answer. The watcher tries once more.	Sem decisão: um dos jobs quebrou ou o revisor não respondeu. O vigia tenta de novo uma vez.
-report-target	The target is not the default branch. Change the target and push again: the checks only count against it.	O destino não é a branch padrão. Troque o destino e empurre de novo: os checks só valem contra ela.
+report-target	The target is not the default branch, and `line / guard` and `line / review` judge only what goes there. If the target is a mistake, change it and push again.	O destino não é a branch padrão, e o `line / guard` e o `line / review` só julgam o que vai para ela. Se foi engano, troque o destino e empurre de novo.
 report-author	The author was woken to fix it.	O autor foi acordado para consertar.
 report-opener	Whoever opened this pull request fixes it and pushes again.	Quem abriu este PR conserta e empurra de novo.
 report-head	**Not merged** (`%s`, round %s of 3) · [run](%s)	**Não entrou** (`%s`, rodada %s de 3) · [execução](%s)

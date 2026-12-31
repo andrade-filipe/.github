@@ -47,7 +47,9 @@ if [ "$undo" = 0 ]; then # an exact undo of a recent merge may be big and may ta
     printf 'whole list of renamed tests: %s\n' "$(tr '\r\n' '  ' <<< "$gone")"
     echo "renamed=$(clip 8000 <<< "$gone" | tr '\r\n' '  ')" >> "$GITHUB_OUTPUT"
   fi
-  quiet=$(lines_with + "$silenced")
+  # One line of a Cargo.toml leaves the tests of a whole crate out, and `check.sh` stays green.
+  crate=$(git diff --text -U0 --no-renames --no-ext-diff --no-color "$BASE...$HEAD" -- '*Cargo.toml' | sed -nE 's/^\+[[:space:]]*//p' | { grep -aE '\b(test|doctest|autotests)[[:space:]]*=[[:space:]]*false' || true; })
+  quiet=$(lines_with + "$silenced"; echo "$crate") && quiet=$(sed '/^$/d' <<< "$quiet")
   [ -z "$quiet" ] || reason guard-silenced "$quiet"
 fi
 tests=("${why[@]}") why=() # they go last: what follows is graver, and the owner reads from the top
