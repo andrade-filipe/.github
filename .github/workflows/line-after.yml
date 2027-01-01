@@ -24,8 +24,10 @@ jobs:
         uses: ./.github/actions/setup
       - id: check # twice, for a flaky test; then the commit before it, so that only the merge that broke it is reverted
         run: |
-          if ./check.sh || ./check.sh; then exit 0; fi
-          git checkout -qf HEAD^ && ./check.sh && echo "broke=true" >> "$GITHUB_OUTPUT"
+          ./check.sh || ./check.sh || red=$?
+          [ -n "${red:-}" ] || exit 0
+          # 2 is "could not judge" (a missing tool, an image that did not build): nothing is reverted, and `watch` tells the owner that the branch is red
+          [ "$red" = 2 ] || { git checkout -qf HEAD^ && ./check.sh && echo "broke=true" >> "$GITHUB_OUTPUT"; }
           exit 1
 
   revert:
